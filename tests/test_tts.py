@@ -113,3 +113,54 @@ def test_a_silent_block_does_not_open_a_zero_length_chapter():
     appended = src.index("chapters.append")
     guarded = src.index("if not has_speech(chunk")
     assert guarded < appended, "chapter must open only after a speakable chunk"
+
+
+def _synth_with_failing_voice(monkeypatch, tmp_path, voice, bad_voices):
+    """Run one chunk against a fake service that never answers for bad_voices.
+    Returns the voices tried, in order."""
+    import asyncio
+    from pathlib import Path
+
+    from app import tts
+
+    tried = []
+
+    class _FakeComm:
+        def __init__(self, text, voice):
+            self.voice = voice
+
+        async def save(self, path):
+            tried.append(self.voice)
+            if self.voice in bad_voices:
+                raise RuntimeError("No audio was received.")
+            Path(path).write_bytes(b"\xff\xfb\x00")
+
+    async def _no_wait(_seconds):
+        return None
+
+    monkeypatch.setattr(tts.edge_tts, "Communicate", _FakeComm)
+    monkeypatch.setattr(tts.asyncio, "sleep", _no_wait)
+    # Not asyncio.run: it clears the current loop, which older tests rely on.
+    loop = asyncio.new_event_loop()
+    try:
+        loop.run_until_complete(
+            tts._synth_chunk("Hello there.", voice, tmp_path / "x.mp3"))
+    except RuntimeError:
+        tried.append("RAISED")
+    finally:
+        loop.close()
+    return tried
+
+
+def test_a_failing_andrew_chunk_switches_to_his_stand_in(monkeypatch, tmp_path):
+    """Ten episodes were lost in December 2026 because Andrew alone kept
+    answering NoAudioReceived while other voices worked."""
+    tried = _synth_with_failing_voice(
+        monkeypatch, tmp_path, "en-US-AndrewNeural", {"en-US-AndrewNeural"})
+    assert tried == ["en-US-AndrewNeural"] * 3 + ["en-US-AndrewMultilingualNeural"]
+
+
+def test_a_voice_without_a_stand_in_keeps_its_full_retry_budget(monkeypatch, tmp_path):
+    tried = _synth_with_failing_voice(
+        monkeypatch, tmp_path, "en-US-BrianNeural", {"en-US-BrianNeural"})
+    assert tried == ["en-US-BrianNeural"] * 11 + ["RAISED"]

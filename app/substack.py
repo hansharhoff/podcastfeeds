@@ -62,6 +62,18 @@ def substack_ref_from_url(url: str) -> tuple[str, str] | None:
     return (sub, slug) if sub and slug else None
 
 
+def is_full_post(post: dict, paid: bool) -> bool:
+    """Whether a fetched post is the whole article rather than a free preview.
+
+    `accessible` compares delivered words with the full length, which a generous
+    preview can pass: SemiAnalysis gives away 74 to 95% of its paid posts, and
+    five were published as complete. Without a paid subscription, a paid-only
+    post is a preview however much of it arrives."""
+    if post["audience"] in ("only_paid", "founding") and not paid:
+        return False
+    return post["accessible"]
+
+
 async def _api_json(url: str, cookie_url: str | None = None) -> dict | None:
     headers = {"User-Agent": UA, "Accept": "application/json"}
     cookie = _cookie_for(cookie_url or url)

@@ -47,7 +47,7 @@ from .extract import (
     strip_html,
 )
 from .health import note_started
-from .substack import fetch_post, substack_ref, substack_ref_from_url
+from .substack import fetch_post, is_full_post, substack_ref, substack_ref_from_url
 from .summarize import (
     article_summary,
     digest_script,
@@ -1069,7 +1069,8 @@ async def process_episode(ep_id: int, source: SourceDef) -> None:
             post = await fetch_post(*sref)
             if post:
                 bylines = post.get("bylines") or []
-            if post and post["accessible"] and post["body_html"]:
+            full = bool(post) and is_full_post(post, source.paid)
+            if full and post["body_html"]:
                 html_text = post["body_html"]
                 # Substack body_html is clean article HTML — a direct DOM parse
                 # keeps images and section headings that trafilatura drops here.
@@ -1077,7 +1078,7 @@ async def process_episode(ep_id: int, source: SourceDef) -> None:
                 _, body = extract_article(html_text, link)
                 og_image = post["cover_image"]
                 title = post["title"] or title
-            elif post and not post["accessible"]:
+            elif post and not full:
                 paywalled = True
                 # Only sources Hans actually pays for (paid: true in sources.yaml)
                 # get the defer/surface treatment. A configured cookie alone is

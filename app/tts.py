@@ -48,6 +48,13 @@ def _split_text(text: str, limit: int = CHUNK_CHARS) -> list[str]:
 
 EDGE_FALLBACK_VOICE = "en-US-AndrewNeural"
 
+# Some voices fail on their own while the rest of the service is fine: Andrew
+# caused 93% of failed chunks in December 2026 and cost ten episodes, on both
+# edge-tts 7.3.1 and 7.4.2. After a few failures the chunk moves to the closest
+# voice, because a slight change of timbre beats losing the episode.
+_STAND_IN_VOICES = {"en-US-AndrewNeural": "en-US-AndrewMultilingualNeural"}
+_STAND_IN_AFTER = 3
+
 # A chunk with no letter or digit has nothing to say, and edge-tts answers
 # NoAudioReceived rather than returning silence — which retries cannot fix.
 # Ep. 299 (45 minutes) failed three times over an hour on a single two-character
@@ -96,6 +103,10 @@ async def _synth_chunk(text: str, voice: str, out_path: Path, attempts: int = 11
             voice = fallback_voice or EDGE_FALLBACK_VOICE
             log.warning("elevenlabs synth failed (%s); falling back to %s", exc, voice)
     for attempt in range(1, attempts + 1):
+        if attempt == _STAND_IN_AFTER + 1 and voice in _STAND_IN_VOICES:
+            log.warning("edge-tts voice %s failed %d times; switching this chunk to %s",
+                        voice, _STAND_IN_AFTER, _STAND_IN_VOICES[voice])
+            voice = _STAND_IN_VOICES[voice]
         try:
             await edge_tts.Communicate(text, voice=voice).save(str(out_path))
             if out_path.stat().st_size > 0:

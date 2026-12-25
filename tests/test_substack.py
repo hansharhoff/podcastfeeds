@@ -299,3 +299,32 @@ def test_pipeline_without_byline_keeps_the_old_intro(monkeypatch):
     assert ep.status == "ready", ep.error
     assert calls[-1].startswith("The dream of Blue Texas. From Slow Boring, ")
     assert "By " not in ep.description.split("</p>")[0]
+
+
+# ── a generous free preview is still a preview: SemiAnalysis gives away 74-95%
+#    of its paid posts, which clears the truncation ratio (2026-12-26) ────────
+
+def _paid_post(delivered: int, wordcount: int, audience: str = "only_paid") -> dict:
+    return post_from_api({"title": "t", "body_html": _html(delivered),
+                          "audience": audience, "wordcount": wordcount})
+
+
+def test_long_preview_from_an_unpaid_source_is_not_the_full_post():
+    from app.substack import is_full_post
+    assert is_full_post(_paid_post(950, 1000), paid=False) is False
+
+
+def test_same_delivery_from_a_paid_source_is_the_full_post():
+    from app.substack import is_full_post
+    assert is_full_post(_paid_post(950, 1000), paid=True) is True
+
+
+def test_truncated_post_from_a_paid_source_is_still_not_full():
+    from app.substack import is_full_post
+    assert is_full_post(_paid_post(300, 1000), paid=True) is False
+
+
+def test_posts_open_to_free_readers_are_full_without_a_paid_sub():
+    from app.substack import is_full_post
+    assert is_full_post(_paid_post(1000, 1000, "everyone"), paid=False) is True
+    assert is_full_post(_paid_post(1000, 1000, "only_free"), paid=False) is True
